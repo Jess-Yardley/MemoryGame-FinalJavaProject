@@ -1,7 +1,6 @@
 package application;
 
 import java.util.ArrayList;
-import java.util.Collections;
 
 import javafx.animation.PauseTransition;
 import javafx.application.Application;
@@ -16,18 +15,20 @@ import javafx.scene.layout.VBox;
 import javafx.stage.Stage;
 import javafx.util.Duration;
 
-public class MemoryCardGraphics extends Application {
+public class MemoryGameGraphics extends Application {
 
     private ArrayList<Image> listImages;
     private ArrayList<Image> upsideDownImages;
     private ArrayList<ImageView> listImageViews;
-    private ArrayList<Image> deck;
 
     private Button startButton;
     private Button shuffleButton;
 
-    private boolean gameStarted = false;
+    // Handles all of the game rules (shuffling, matching, win detection)
+    private MemoryGameLogic logic;
 
+    // Tip: run MemoryGameLauncher to start the game. This main() is kept
+    // so this file can still be run on its own.
     public static void main(String[] args) {
         launch(args);
     }
@@ -38,7 +39,6 @@ public class MemoryCardGraphics extends Application {
         listImages = new ArrayList<Image>();
         upsideDownImages = new ArrayList<Image>();
         listImageViews = new ArrayList<ImageView>();
-        deck = new ArrayList<Image>();
 
         // Load face-up card images
         listImages.add(new Image("5_card.png"));
@@ -46,10 +46,6 @@ public class MemoryCardGraphics extends Application {
         listImages.add(new Image("9_card.png"));
         listImages.add(new Image("Ace_card.png"));
         listImages.add(new Image("Jack_card.png"));
-
-        // Create five matching pairs
-        deck.addAll(listImages);
-        deck.addAll(listImages);
 
         // Load face-down card images
         for (int i = 1; i <= 10; i++) {
@@ -77,14 +73,18 @@ public class MemoryCardGraphics extends Application {
 
             final int cardIndex = i;
 
+            // The logic decides whether the click does anything
+            // (it ignores clicks before the game starts)
             imgView.setOnMouseClicked(event -> {
-                if (gameStarted) {
-                    flipCard(cardIndex);
-                }
+                logic.onCardClicked(cardIndex);
             });
 
             pane.add(imgView, i % 5, i / 5);
         }
+
+        // Create the game logic now that the cards and images exist
+        logic = new MemoryGameLogic(
+            listImageViews, listImages, upsideDownImages);
 
         // Create buttons
         startButton = new Button("Start Game");
@@ -111,47 +111,26 @@ public class MemoryCardGraphics extends Application {
         primaryStage.show();
     }
 
-    // Flip an individual card
-    public void flipCard(int cardIndex) {
-
-        ImageView card = listImageViews.get(cardIndex);
-
-        if (card.getImage() == upsideDownImages.get(cardIndex)) {
-            card.setImage(deck.get(cardIndex));
-        } else {
-            card.setImage(upsideDownImages.get(cardIndex));
-        }
-    }
-
     // Reveal all cards
     public void revealAllCards() {
-
-        for (int i = 0; i < listImageViews.size(); i++) {
-            listImageViews.get(i).setImage(deck.get(i));
-        }
+        logic.revealAllCards();
     }
 
     // Hide all cards
     public void hideAllCards() {
-
-        for (int i = 0; i < listImageViews.size(); i++) {
-            listImageViews.get(i).setImage(
-                upsideDownImages.get(i));
-        }
+        logic.hideAllCards();
     }
 
-    // Shuffle the cards
+    // Shuffle the cards (also clears any progress in the current round)
     public void shuffleCards() {
-
-        hideAllCards();
-
-        Collections.shuffle(deck);
+        logic.shuffleCards();
     }
 
     // Start the game
     public void startGame() {
 
-        gameStarted = false;
+        // Block card clicks during the preview
+        logic.setGameActive(false);
 
         startButton.setDisable(true);
         shuffleButton.setDisable(true);
@@ -171,7 +150,8 @@ public class MemoryCardGraphics extends Application {
             // Hide cards without shuffling again
             hideAllCards();
 
-            gameStarted = true;
+            // Now the player may start clicking cards
+            logic.setGameActive(true);
 
             startButton.setDisable(false);
             shuffleButton.setDisable(false);

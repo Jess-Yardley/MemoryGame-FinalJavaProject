@@ -14,6 +14,9 @@ import javafx.util.Duration;
  * This class does NOT build any graphics. It receives the ImageViews and
  * images that the graphics class already created, and it decides which
  * image each card should currently show.
+ *
+ * It owns the shuffled order of the cards (cardValues). The graphics class
+ * only builds the window and forwards clicks and button presses to here.
  */
 public class MemoryGameLogic {
 
@@ -45,20 +48,25 @@ public class MemoryGameLogic {
     private int firstCard = -1;
     private int secondCard = -1;
 
+    // True only while the player is allowed to play. It is false before the
+    // game starts and during the "memorize the cards" preview.
+    private boolean gameActive = false;
+
     // While true, clicks are ignored (used while a mismatched pair is showing)
     private boolean inputLocked = false;
 
     private int matchesFound = 0;
     private int moves = 0;   // one move = one pair of cards turned over
 
-    // Timer used to flip a mismatched pair back down; kept so reset can cancel it
+    // Timer used to flip a mismatched pair back down; kept so a shuffle can cancel it
     private PauseTransition mismatchTimer;
 
     // Optional code to run when the player wins (e.g. show a "You win!" message)
     private Runnable onWin;
 
     /**
-     * Creates the game logic and starts the first game.
+     * Creates the game logic. Cards start face-down and the game is not
+     * active until the graphics class calls setGameActive(true).
      *
      * @param cardViews  the 10 ImageViews, in board order (index 0-9)
      * @param faceImages the 5 face-up images
@@ -70,20 +78,25 @@ public class MemoryGameLogic {
         this.cardViews = cardViews;
         this.faceImages = faceImages;
         this.backImages = backImages;
-        showCardsFaceUp();   // the game opens with every card face-up
+
+        // Start with a simple unshuffled layout: 0,1,2,3,4,0,1,2,3,4
+        for (int i = 0; i < NUM_CARDS; i++) {
+            cardValues[i] = i % NUM_PAIRS;
+        }
+        hideAllCards();
     }
 
     /**
      * Called every time the player clicks a card.
-     * This replaces the graphics class's old flipCard(...) call.
      */
     public void onCardClicked(int index) {
 
         // Ignore the click if:
+        //  - the game hasn't started (or the preview is still showing),
         //  - we are waiting for a mismatched pair to flip back,
         //  - this card is already matched,
         //  - this card is already face-up (can't pick the same card twice).
-        if (inputLocked || matched[index] || faceUp[index]) {
+        if (!gameActive || inputLocked || matched[index] || faceUp[index]) {
             return;
         }
 
@@ -136,7 +149,7 @@ public class MemoryGameLogic {
         inputLocked = true;
 
         // Copy the indexes: firstCard/secondCard are cleared right away so a
-        // later reset can't make this delayed code use wrong values.
+        // later shuffle can't make this delayed code use wrong values.
         final int a = firstCard;
         final int b = secondCard;
         firstCard = -1;
@@ -151,41 +164,16 @@ public class MemoryGameLogic {
         mismatchTimer.play();
     }
 
-    /**
-     * Sets up the opening screen: all 10 cards face-up (in a fixed order so the
-     * player can look at them) and clicking is disabled. Clicking is enabled
-     * once the player presses the Shuffle button, which calls resetGame().
-     */
-    private void showCardsFaceUp() {
-
-        // Stop any pending flip-back timer
-        if (mismatchTimer != null) {
-            mismatchTimer.stop();
-        }
-
-        // Unshuffled order: 0,1,2,3,4,0,1,2,3,4 (each face appears twice)
-        for (int i = 0; i < NUM_CARDS; i++) {
-            cardValues[i] = i % NUM_PAIRS;
-            matched[i] = false;
-            showFace(i);   // also marks the card as face-up
-        }
-
-        firstCard = -1;
-        secondCard = -1;
-        matchesFound = 0;
-        moves = 0;
-        inputLocked = true;   // no matching allowed until Shuffle is pressed
-    }
+    // ---- Methods the graphics class calls from its buttons ----
 
     /**
-     * Starts a new game: stops any pending flip-back, shuffles the cards,
-     * turns everything face-down, and clears the score/state.
-     * The Shuffle button calls this, both to start the first game and to
-     * restart at any time.
+     * Shuffles the cards: cancels any pending flip-back, randomizes which face
+     * is hidden at each position, clears all progress (matches, moves, the
+     * current turn) and turns every card face-down.
      */
-    public void resetGame() {
+    public void shuffleCards() {
 
-        // Cancel a pending flip-back from the previous game, if any
+        // Cancel a pending flip-back from the previous round, if any
         if (mismatchTimer != null) {
             mismatchTimer.stop();
         }
@@ -199,19 +187,43 @@ public class MemoryGameLogic {
         }
         Collections.shuffle(values);
 
-        // Copy the shuffled values into the array and reset per-card state
+        // Copy the shuffled values into the array and clear per-card state
         for (int i = 0; i < NUM_CARDS; i++) {
             cardValues[i] = values.get(i);
-            faceUp[i] = false;
             matched[i] = false;
-            showBack(i);   // make sure every card starts face-down
         }
 
+        // Clear the turn and score state
         firstCard = -1;
         secondCard = -1;
         matchesFound = 0;
         moves = 0;
         inputLocked = false;
+
+        hideAllCards();
+    }
+
+    /** Turns every card face-up (used for the "memorize the cards" preview). */
+    public void revealAllCards() {
+        for (int i = 0; i < NUM_CARDS; i++) {
+            showFace(i);
+        }
+    }
+
+    /** Turns every card face-down. */
+    public void hideAllCards() {
+        for (int i = 0; i < NUM_CARDS; i++) {
+            showBack(i);
+        }
+    }
+
+    /**
+     * Turns player input on or off. The graphics class sets this to false
+     * when a round begins (so the preview can't be clicked) and to true when
+     * the preview ends.
+     */
+    public void setGameActive(boolean active) {
+        this.gameActive = active;
     }
 
     // ---- Small helpers that change what a card looks like ----
